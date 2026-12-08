@@ -71,3 +71,8 @@ Thumbs.db
 dist/
 build/
 *.egg-info/
+# Keys, certs, and test outputs
+certs/*.key
+certs/*.crt
+security/keys/
+test_results*.txt
