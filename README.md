@@ -164,9 +164,6 @@ curl -k https://localhost:8000/api/v1/pacs/fhir/study_123
 
 ```bash
 pytest
-python test_api.py
-python test_federated.py
-python test_radiologist_system.py
 ```
 
 ## License
