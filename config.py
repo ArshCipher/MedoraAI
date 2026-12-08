@@ -3,6 +3,10 @@ Configuration settings for Medical Inference Server
 """
 import os
 from pathlib import Path
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
 
 # Project paths
 BASE_DIR = Path(__file__).resolve().parent
@@ -19,8 +23,13 @@ RELOAD = os.getenv("RELOAD", "False").lower() == "true"
 
 # Queue configuration
 MAX_QUEUE_SIZE = int(os.getenv("MAX_QUEUE_SIZE", 10000))
-NUM_ASYNC_WORKERS = int(os.getenv("NUM_ASYNC_WORKERS", 4))
-PROCESS_POOL_WORKERS = int(os.getenv("PROCESS_POOL_WORKERS", 8))
+# Concurrency
+# REDUCED FOR VM STABILITY (2 vCPUs)
+NUM_ASYNC_WORKERS = 1     # Single async worker per process
+PROCESS_POOL_WORKERS = 1  # Single heavy model process per worker
+
+# Database configuration
+DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR}/federated_data/federated.db")
 
 # Model configuration
 DEVICE = os.getenv("DEVICE", "cuda" if __import__("torch").cuda.is_available() else "cpu")  # Auto-detect GPU
@@ -71,44 +80,47 @@ MODEL_SPECS = {
     'skin_cancer_detector': {
         'architecture': 'swin_tiny_patch4_window7_224',
         'num_classes': 7,
-        'classes': ['MEL', 'NV', 'BCC', 'AK', 'BKL', 'DF', 'VASC'],
+        'classes': ['Actinic-keratoses', 'Basal-cell-carcinoma', 'Benign-keratosis-like-lesions', 'Dermatofibroma', 'Melanocytic-nevi', 'Melanoma', 'Vascular-lesions'],
         'pretrained': True,
-        'weight_file': 'skin_cancer_detector_swin.pth'
+        'weight_file': 'skin_cancer/skin_cancer_swin.pth.bin'
     },
     'diabetic_retinopathy_detector': {
-        'architecture': 'vit_base_patch16_224',
+        'architecture': 'dinov2_base',
         'num_classes': 5,
-        'classes': ['No DR', 'Mild', 'Moderate', 'Severe', 'Proliferate DR'],
+        'classes': ['No DR', 'Mild', 'Moderate', 'Severe', 'Proliferative DR'],
         'pretrained': True,
-        'weight_file': 'diabetic_retinopathy_dinov2.pth'
+        'weight_file': 'diabetic_retinopathy/model.safetensors',
+        'image_size': 518  # DINOv2 uses 518x518
     },
     'breast_cancer_detector': {
         'architecture': 'vit_base_patch16_224',
-        'num_classes': 3,
-        'classes': ['Benign', 'Malignant', 'Normal'],
+        'num_classes': 2,
+        'classes': ['Benign', 'Malignant'],
         'pretrained': True,
-        'weight_file': 'breast_cancer_vit.pth'
+        'weight_file': 'breast_cancer_vit.pth.bin'
     },
     'tumor_detector': {
         'architecture': 'swin_tiny_patch4_window7_224',
         'num_classes': 4,
         'classes': ['Glioma', 'Meningioma', 'Pituitary', 'No Tumor'],
         'pretrained': True,
-        'weight_file': 'tumor_detector_swin.pth'
+        'weight_file': 'brain_tumor_swin.pth'
     },
     'lung_nodule_detector': {
-        'architecture': 'vit_base_patch16_224',
-        'num_classes': 5,
-        'classes': ['Colon Adenocarcinoma', 'Colon Normal', 'Lung Adenocarcinoma', 'Lung Normal', 'Lung Squamous Cell Carcinoma'],
+        'architecture': 'resnet50_lungai',
+        'num_classes': 4,
+        'classes': ['Adenocarcinoma', 'Large Cell Carcinoma', 'Normal', 'Squamous Cell Carcinoma'],
         'pretrained': True,
-        'weight_file': 'lung_colon_cancer_vit.pth'
+        'weight_file': 'lung_ct_cancer_resnet.pth'
     },
     'polyp_detector': {
-        'architecture': 'vit_base_patch16_224',
+        # Actually COVID-19 CT detection (renamed)
+        'architecture': 'vit_base_covid_ct',
         'num_classes': 2,
-        'classes': ['COVID-19', 'Normal'],
+        'classes': ['CT_COVID', 'CT_NonCOVID'],
         'pretrained': True,
-        'weight_file': 'covid_ct_vit.pth'
+        'weight_file': 'covid_ct',  # Directory with HuggingFace model
+        'hf_model': 'DunnBC22/vit-base-patch16-224-in21k_covid_19_ct_scans'
     },
     'heart_disease_detector': {
         'architecture': 'resnet50',
@@ -117,18 +129,20 @@ MODEL_SPECS = {
         'pretrained': True
     },
     'cancer_grading_detector': {
-        'architecture': 'swin_tiny_patch4_window7_224',
-        'num_classes': 3,
-        'classes': ['Large Cell Carcinoma', 'Normal', 'Squamous Cell Carcinoma'],
+        'architecture': 'swin_lung_ct',
+        'num_classes': 2,
+        'classes': ['negative', 'positive'],
         'pretrained': True,
-        'weight_file': 'lung_ct_swin.pth'
+        'weight_file': 'lung_ct_swin',  # Directory with HuggingFace model
+        'hf_model': 'oohtmeel/swin-tiny-patch4-finetuned-lung-cancer-ct-scans'
     },
     'fracture_detector': {
-        'architecture': 'vit_base_patch16_224',
-        'num_classes': 6,
-        'classes': ['Elbow Positive', 'Finger Positive', 'Hand Positive', 'Shoulder Positive', 'Wrist Positive', 'Negative'],
+        'architecture': 'deta_bone_fracture',
+        'num_classes': 1,  # 1 class: "fracture"
+        'classes': ['Not Fractured', 'Fractured'],
         'pretrained': True,
-        'weight_file': 'bone_fracture_siglip.pth'
+        'weight_file': 'bone_fracture_detr',
+        'hf_model': 'Judy07/bone-fracture-DETA'
     },
     'kidney_stone_detector': {
         'architecture': 'resnet34',
@@ -156,11 +170,12 @@ MODEL_SPECS = {
         'weight_file': 'cancer_grading_vit.pth'
     },
     'ultrasound_classifier': {
-        'architecture': 'vit_base_patch16_224',
+        'architecture': 'vit_ultrasound',
         'num_classes': 3,
-        'classes': ['Benign', 'Malignant', 'Normal'],
+        'classes': ['benign', 'malignant', 'normal'],
         'pretrained': True,
-        'weight_file': 'ultrasound_detector_vit.pth'
+        'weight_file': 'ultrasound',  # Directory with HuggingFace model
+        'hf_model': 'sergiopaniego/fine_tuning_vit_custom_dataset_breastcancer-ultrasound-images'
     }
 }
 

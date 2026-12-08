@@ -70,7 +70,6 @@ async def trigger_supervised_training(review_id: str, image_bytes: bytes, ground
     try:
         from federated.federated_storage import FederatedStorage
         from federated.differential_privacy import DifferentialPrivacy
-        from models.model_manager import ModelManager
         from pathlib import Path
         import torch
         from collections import OrderedDict
@@ -122,12 +121,122 @@ async def trigger_supervised_training(review_id: str, image_bytes: bytes, ground
                 # Forward pass
                 output = model.model(tensor)
                 
+                # Check for HF Output (ImageClassifierOutput) and extract logits
+                if hasattr(output, 'logits'):
+                    output = output.logits
+                
                 # Use RADIOLOGIST'S CONFIRMED LABEL (ground truth) ✅
+                # Map generic labels to model-specific class names
+                # NOTE: These must EXACTLY match the model.classes from the loaded model
+                # Verified against actual model output on 2026-01-27
+                label_mappings = {
+                    'pneumonia_detector': {
+                        'positive': 'Pneumonia', 
+                        'negative': 'Normal',
+                        'pneumonia': 'Pneumonia',
+                        'normal': 'Normal',
+                    },
+                    'skin_cancer_detector': {
+                        # Actual classes: ['Actinic-keratoses', 'Basal-cell-carcinoma', 'Benign-keratosis-like-lesions', 'Dermatofibroma', 'Melanocytic-nevi', 'Melanoma', 'Vascular-lesions']
+                        'positive': 'Melanoma', 
+                        'negative': 'Melanocytic-nevi',
+                        'melanoma': 'Melanoma',
+                        'bcc': 'Basal-cell-carcinoma',
+                        'benign': 'Benign-keratosis-like-lesions',
+                        'nevus': 'Melanocytic-nevi',
+                        'nevi': 'Melanocytic-nevi',
+                        'dermatofibroma': 'Dermatofibroma',
+                        'vascular': 'Vascular-lesions',
+                        'actinic': 'Actinic-keratoses',
+                    },
+                    'tumor_detector': {
+                        # Actual classes: ['glioma_tumor', 'meningioma_tumor', 'no_tumor', 'pituitary_tumor']
+                        'positive': 'glioma_tumor', 
+                        'negative': 'no_tumor',
+                        'glioma': 'glioma_tumor',
+                        'meningioma': 'meningioma_tumor',
+                        'pituitary': 'pituitary_tumor',
+                        'no tumor': 'no_tumor',
+                        'no_tumor': 'no_tumor',
+                        'normal': 'no_tumor',
+                    },
+                    'breast_cancer_detector': {
+                        # Actual classes: ['Benign', 'Malignant']
+                        'positive': 'Malignant', 
+                        'negative': 'Benign', 
+                        'malignant': 'Malignant',
+                        'benign': 'Benign',
+                        'normal': 'Benign',
+                    },
+                    'diabetic_retinopathy_detector': {
+                        # Actual classes: ['No DR', 'Mild', 'Moderate', 'Severe', 'Proliferative DR']
+                        'positive': 'Proliferative DR',
+                        'negative': 'No DR',
+                        'no_dr': 'No DR',
+                        'no dr': 'No DR', 
+                        'mild': 'Mild', 
+                        'moderate': 'Moderate', 
+                        'severe': 'Severe',
+                        'proliferative': 'Proliferative DR',
+                        'normal': 'No DR',
+                    },
+                    'polyp_detector': {
+                        # COVID-19 CT Scan: ['CT_COVID', 'CT_NonCOVID']
+                        'positive': 'CT_COVID',
+                        'negative': 'CT_NonCOVID',
+                        'covid': 'CT_COVID',
+                        'normal': 'CT_NonCOVID',
+                    },
+                    'cancer_grading_detector': {
+                        # Lung CT Swin: ['negative', 'positive'] - wait, negative usually means no cancer, need to be careful
+                        # HuggingFace model oohtmeel/swin-tiny-patch4-finetuned-lung-cancer-ct-scans
+                        # Classes: ['negative', 'positive'] where positive = cancer
+                        'positive': 'positive',
+                        'negative': 'negative',
+                        'cancer': 'positive',
+                        'normal': 'negative',
+                    },
+                    'fracture_detector': {
+                        # Bone Fracture: ['Fractured', 'Not Fractured']
+                        'positive': 'Fractured',
+                        'negative': 'Not Fractured',
+                        'fracture': 'Fractured',
+                        'normal': 'Not Fractured',
+                    },
+                    'ultrasound_classifier': {
+                        # Breast Ultrasound: ['benign', 'malignant', 'normal']
+                        'positive': 'malignant',
+                        'negative': 'normal',
+                        'malignant': 'malignant',
+                        'benign': 'benign',
+                        'normal': 'normal',
+                    },
+                    'lung_nodule_detector': {
+                        # Actual classes: ['Adenocarcinoma', 'Large Cell Carcinoma', 'Normal', 'Squamous Cell Carcinoma']
+                        'positive': 'Adenocarcinoma',
+                        'negative': 'Normal',
+                        'adenocarcinoma': 'Adenocarcinoma',
+                        'large cell': 'Large Cell Carcinoma',
+                        'large_cell': 'Large Cell Carcinoma',
+                        'squamous': 'Squamous Cell Carcinoma',
+                        'normal': 'Normal',
+                        'cancer': 'Adenocarcinoma',
+                    },
+                }
+                
+                # Apply mapping if available
+                mapped_label = ground_truth_label
+                if model_name in label_mappings:
+                    mapping = label_mappings[model_name]
+                    if ground_truth_label.lower() in mapping:
+                        mapped_label = mapping[ground_truth_label.lower()]
+                        logger.info(f"[Federated Training] Mapped label '{ground_truth_label}' -> '{mapped_label}'")
+                
                 target_idx = 0
-                if ground_truth_label in model.classes:
-                    target_idx = model.classes.index(ground_truth_label)
+                if mapped_label in model.classes:
+                    target_idx = model.classes.index(mapped_label)
                 else:
-                    logger.error(f"Ground truth label '{ground_truth_label}' not in model classes: {model.classes}")
+                    logger.error(f"Ground truth label '{mapped_label}' (from '{ground_truth_label}') not in model classes: {model.classes}")
                     return
                     
                 target = torch.tensor([target_idx], dtype=torch.long).to(model.device)
@@ -258,9 +367,9 @@ async def inference_frontend(
         # Wait for result if queued
         if result.status == "queued":
             import asyncio
-            # Poll for result (max 60 seconds - allows for GPU model loading)
+            # Poll for result (max 120 seconds - allows for GPU/Large model loading)
             logger.info(f"[REVIEW DEBUG] Starting to wait for inference result for request {result.request_id}")
-            for i in range(300):
+            for i in range(600):
                 await asyncio.sleep(0.2)
                 if i % 25 == 0:
                     logger.info(f"Waiting for inference result... ({i*0.2:.1f}s)")
@@ -332,7 +441,7 @@ async def inference_frontend(
                     
                     return response_data
             
-            logger.error(f"Inference timeout after 60s for request {result.request_id}")
+            logger.error(f"Inference timeout after 120s for request {result.request_id}")
             return JSONResponse(
                 status_code=408,
                 content={"error": "Inference timeout - please try again", "request_id": result.request_id}
@@ -581,6 +690,55 @@ async def get_hospital_stats():
             "total_hospitals": 0
         }
 
+
+@router.post("/register_hospital", tags=["Authentication"])
+async def register_hospital(
+    hospital_name: str = Form(...),
+    admin_email: str = Form(...),
+    password: str = Form(...),
+    hospital_id: str = Form(...),
+    region: str = Form("Global"),
+    compute_capability: str = Form("CPU"),
+    compliance_accepted: bool = Form(False)
+):
+    """
+    Register a new hospital node
+    """
+    try:
+        from api.user_management import UserManager, UserCreate
+        user_manager = UserManager()
+        
+        if not compliance_accepted:
+             raise HTTPException(status_code=400, detail="Compliance must be accepted")
+        
+        # Create hospital admin user
+        new_user = user_manager.create_user(UserCreate(
+            username=f"admin_{hospital_id.lower()}", # Auto-generate username
+            email=admin_email,
+            password=password,
+            role="hospital_admin",
+            hospital_id=hospital_id, # Link to hospital ID
+            full_name=f"{hospital_name} Admin",
+            
+            # Hospital Metadata
+            hospital_name=hospital_name,
+            region=region,
+            compute_capability=compute_capability,
+            compliance_accepted=True
+        ))
+        
+        return {
+            "status": "success",
+            "message": f"Hospital {hospital_name} registered successfully",
+            "admin_username": new_user.username,
+            "hospital_id": hospital_id
+        }
+        
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"Registration error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 # Store start time for uptime calculation
 import time

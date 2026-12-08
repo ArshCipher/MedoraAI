@@ -1,78 +1,25 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-env/
-venv/
-ENV/
-.venv
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# Logs
-*.log
-logs/
-
-# Model weights
-models/weights/*.pth
-models/weights/*.pt
-models/weights/*.h5
-models/weights/*.pb
-
-# HuggingFace cache
-.cache/
-
-# Data
-*.jpg
-*.jpeg
-*.png
-*.dcm
-*.npy
-*.npz
-dataset images/
-uploads/
-test_federated_data/
-federated_data/
-static/test_images/
-
-# Database
-*.db
-*.sqlite
-*.sqlite3
-
-# Model weights
-models/weights/*.pth
-models/weights/*.pt
-
-# Test artifacts
-.pytest_cache/
-.coverage
-htmlcov/
-
-# OS
 .DS_Store
-Thumbs.db
+**/.DS_Store
+# environments
+.venv/
+__pycache__/
 
-# Docker
-.dockerignore
+# large model/data folders (HF only)
+models/
+model_pneumonia/
+federated_data/
 
-# Environment
+# runtime junk
+logs/
+uploads/
+backups/
+
+# secrets
+*.pem
+*.key
 .env
-.env.local
-
-# Distribution
-dist/
-build/
-*.egg-info/
-# Keys, certs, and test outputs
+*.db
 certs/*.key
 certs/*.crt
 security/keys/
-test_results*.txt
+test_data/
